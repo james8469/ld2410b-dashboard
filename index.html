@@ -1,0 +1,514 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LD2410B Bluetooth Dashboard</title>
+<style>
+  :root {
+    color-scheme: light;
+    --page: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink-2: #666666;
+    --grid: #e7e7e7; --axis: #c2c2c2; --border: rgba(11,11,11,0.10);
+    --s1: #257de0; --s2: #f47230; --accent: #257de0;
+    --good: #0aac23; --critical: #dc3c3d; --muted-fill: #efefef;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      color-scheme: dark;
+      --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink-2: #9c9c9c;
+      --grid: #303030; --axis: #474747; --border: rgba(255,255,255,0.10);
+      --s1: #338ced; --s2: #e76624; --accent: #338ced; --muted-fill: #2a2a2a;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--ink);
+         font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 12px;
+           padding: 16px 20px; border-bottom: 1px solid var(--border); background: var(--surface); }
+  header h1 { font-size: 18px; margin: 0 auto 0 0; }
+  main { max-width: 1100px; margin: 0 auto; padding: 20px; display: grid; gap: 16px; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
+  .card h2 { font-size: 15px; margin: 0 0 4px; }
+  .sub { color: var(--ink-2); font-size: 13px; margin: 0 0 12px; }
+  button { font: inherit; border-radius: 8px; border: 1px solid var(--border); padding: 7px 14px;
+           background: var(--surface); color: var(--ink); cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  button.danger { color: var(--critical); }
+  .conn { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-2); font-size: 13px; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--axis); }
+  .dot.on { background: var(--good); }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+  .tile { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; }
+  .tile .label { color: var(--ink-2); font-size: 13px; }
+  .tile .value { font-size: 28px; font-weight: 600; margin-top: 2px; }
+  .tile .value small { font-size: 14px; font-weight: 400; color: var(--ink-2); }
+  .presence { font-size: 22px; display: inline-flex; align-items: center; gap: 8px; }
+  .presence svg { width: 22px; height: 22px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 16px; font-size: 13px; color: var(--ink-2); margin-bottom: 6px; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .sw { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+  .sw.line { height: 2px; border-radius: 1px; }
+  .chart { position: relative; }
+  .chart svg { width: 100%; height: auto; display: block; }
+  .chart text { fill: var(--ink-2); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .tip { position: absolute; pointer-events: none; background: var(--surface); color: var(--ink);
+         border: 1px solid var(--border); border-radius: 8px; padding: 6px 9px; font-size: 12px;
+         box-shadow: 0 4px 14px rgba(0,0,0,.12); white-space: nowrap; display: none; z-index: 2; }
+  .tip b { font-weight: 600; }
+  .empty { color: var(--ink-2); font-size: 13px; padding: 30px 0; text-align: center; }
+  .row { display: flex; flex-wrap: wrap; gap: 16px; align-items: end; margin-bottom: 14px; }
+  .row label { display: grid; gap: 4px; font-size: 13px; color: var(--ink-2); }
+  select, input[type=number], input[type=password], input[type=text] {
+    font: inherit; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--border);
+    background: var(--surface); color: var(--ink); min-width: 110px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  td:nth-child(2) { white-space: nowrap; } padding: 6px 8px; border-bottom: 1px solid var(--grid); }
+  th { color: var(--ink-2); font-weight: 500; }
+  td.num { font-variant-numeric: tabular-nums; width: 3.5em; text-align: right; }
+  input[type=range] { width: 100%; accent-color: var(--accent); }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+  #log { font: 12px/1.5 ui-monospace, Consolas, monospace; color: var(--ink-2); max-height: 140px;
+         overflow: auto; white-space: pre-wrap; margin: 0; }
+  .warn { background: var(--muted-fill); border-radius: 8px; padding: 10px 12px; font-size: 13px; }
+  .switch { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink); }
+</style>
+</head>
+<body>
+<header>
+  <h1>LD2410B Bluetooth Dashboard</h1>
+  <span class="conn"><span class="dot" id="connDot"></span><span id="connText">Not connected</span></span>
+  <button class="primary" id="btnConnect">Connect sensor</button>
+  <button id="btnDisconnect" disabled>Disconnect</button>
+  <button id="btnDemo">Demo data</button>
+</header>
+
+<main>
+  <div class="warn" id="supportMsg" hidden>
+    This browser can't use Bluetooth. Open this page in <b>Chrome</b> or <b>Edge</b> on Windows, Android or macOS
+    (on iPhone use the Bluefy app). Close the HLKRadarTool app first, because the sensor accepts only one Bluetooth connection.
+  </div>
+
+  <section class="tiles" aria-live="polite">
+    <div class="tile"><div class="label">Presence</div>
+      <div class="value presence" id="tPresence">â€“</div></div>
+    <div class="tile"><div class="label">Detection distance</div>
+      <div class="value" id="tDetect">â€“ <small>cm</small></div></div>
+    <div class="tile"><div class="label">Moving target</div>
+      <div class="value" id="tMove">â€“ <small>cm</small></div><div class="label" id="tMoveE">energy â€“</div></div>
+    <div class="tile"><div class="label">Still target</div>
+      <div class="value" id="tStill">â€“ <small>cm</small></div><div class="label" id="tStillE">energy â€“</div></div>
+  </section>
+
+  <section class="card">
+    <h2>Target distance, last 60 seconds</h2>
+    <p class="sub">Gaps mean that type of target wasn't detected.</p>
+    <div class="legend">
+      <span><i class="sw line" style="background:var(--s1)"></i>Moving target</span>
+      <span><i class="sw line" style="background:var(--s2)"></i>Still target</span>
+    </div>
+    <div class="chart" id="timeChart"><div class="tip"></div></div>
+  </section>
+
+  <section class="card">
+    <h2>Energy per distance gate</h2>
+    <p class="sub">Each gate is 0.75 m. A target counts when its energy is above the threshold (sensitivity) for that gate. Needs engineering mode.</p>
+    <div class="legend">
+      <span><i class="sw" style="background:var(--s1)"></i>Moving energy</span>
+      <span><i class="sw" style="background:var(--s2)"></i>Still energy</span>
+      <span><i class="sw line" style="background:var(--ink)"></i>Threshold</span>
+    </div>
+    <div class="chart" id="gateChart"><div class="tip"></div></div>
+  </section>
+
+  <section class="card">
+    <h2>Sensor settings</h2>
+    <p class="sub">Read from the sensor on connect. Change values, then press <b>Apply</b>. The sensor saves them in its own memory.</p>
+    <div class="row">
+      <label>Max moving gate
+        <select id="maxMove"></select></label>
+      <label>Max still gate
+        <select id="maxStill"></select></label>
+      <label>"No one" delay (s)
+        <input type="number" id="noOne" min="0" max="65535" value="5"></label>
+      <label class="switch" style="align-self:center"><input type="checkbox" id="engMode" checked> Engineering mode (per-gate energy)</label>
+    </div>
+    <table>
+      <thead><tr><th>Gate</th><th>Distance</th><th>Moving sensitivity</th><th></th><th>Still sensitivity</th><th></th></tr></thead>
+      <tbody id="gateRows"></tbody>
+    </table>
+    <div class="actions">
+      <button class="primary" id="btnApply" disabled>Apply to sensor</button>
+      <button id="btnRead" disabled>Read from sensor</button>
+      <button id="btnRestart" disabled>Restart sensor</button>
+      <button class="danger" id="btnReset" disabled>Factory reset</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Recording</h2>
+    <p class="sub">Every report the sensor sends is recorded while connected. Download it as CSV for graphs in Excel or Python.</p>
+    <div class="actions" style="margin-top:0">
+      <button id="btnCsv">Download CSV (<span id="nRows">0</span> rows)</button>
+      <button id="btnClear">Clear recording</button>
+      <label class="switch">Bluetooth password <input type="password" id="pwd" value="HiLink" style="min-width:90px"></label>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Log</h2>
+    <pre id="log"></pre>
+  </section>
+</main>
+
+<script>
+// ---------- LD2410B protocol ----------
+const SVC = 0xfff0, CH_NOTIFY = 0xfff1, CH_WRITE = 0xfff2;
+const GATES = 9, GATE_CM = 75, WINDOW_MS = 60000;
+const CMD = { ENABLE_CFG: 0x00ff, END_CFG: 0x00fe, SET_GATES: 0x0060, READ: 0x0061,
+              ENG_ON: 0x0062, ENG_OFF: 0x0063, SET_SENS: 0x0064, RESET: 0x00a2,
+              RESTART: 0x00a3, BT_PASS: 0x00a8 };
+const u16 = v => [v & 255, (v >> 8) & 255];
+const u32 = v => [v & 255, (v >> 8) & 255, (v >> 16) & 255, (v >> 24) & 255];
+const frame = (cmd, p = []) => Uint8Array.from([0xfd,0xfc,0xfb,0xfa, ...u16(2 + p.length), ...u16(cmd), ...p, 4,3,2,1]);
+
+let device = null, chWrite = null, rx = [], pending = new Map(), busy = Promise.resolve();
+let demoTimer = null;
+const samples = [];      // {t, state, md, me, sd, se, dd, mg[], sg[]}
+const settings = { maxMove: 8, maxStill: 8, noOne: 5, mSens: Array(GATES).fill(50), sSens: Array(GATES).fill(40) };
+let latest = null;
+
+const $ = id => document.getElementById(id);
+const log = msg => { const el = $('log'); el.textContent = `${new Date().toLocaleTimeString()}  ${msg}\n` + el.textContent; };
+
+function onBytes(bytes) {
+  rx.push(...bytes);
+  for (;;) {
+    let i = rx.findIndex((b, k) => (b === 0xf4 && rx[k+1] === 0xf3 && rx[k+2] === 0xf2 && rx[k+3] === 0xf1) ||
+                                   (b === 0xfd && rx[k+1] === 0xfc && rx[k+2] === 0xfb && rx[k+3] === 0xfa));
+    if (i < 0) { rx = rx.slice(-3); return; }
+    if (i > 0) rx = rx.slice(i);
+    if (rx.length < 6) return;
+    const len = rx[4] | (rx[5] << 8);
+    if (len > 200) { rx = rx.slice(1); continue; }
+    const total = 10 + len;
+    if (rx.length < total) return;
+    const f = rx.slice(0, total); rx = rx.slice(total);
+    const data = f.slice(6, 6 + len);
+    if (f[0] === 0xf4) onReport(data); else onAck(data);
+  }
+}
+
+function onReport(d) {
+  if (d[1] !== 0xaa) return;
+  const s = { t: Date.now(), state: d[2], md: d[3] | d[4] << 8, me: d[5], sd: d[6] | d[7] << 8, se: d[8],
+              dd: d[9] | d[10] << 8, mg: null, sg: null };
+  if (d[0] === 0x01 && d.length > 13) {
+    const n = d[11], m = d[12];
+    s.mg = d.slice(13, 14 + n);
+    s.sg = d.slice(14 + n, 15 + n + m);
+  }
+  pushSample(s);
+}
+
+function onAck(d) {
+  const cmd = (d[0] | d[1] << 8) & 0xfeff, status = d[2] | d[3] << 8;
+  const p = pending.get(cmd);
+  if (p) { pending.delete(cmd); clearTimeout(p.timer); p.resolve({ ok: status === 0, d }); }
+}
+
+async function writeFrame(bytes) {
+  const props = chWrite.properties;
+  const write = b => props.writeWithoutResponse ? chWrite.writeValueWithoutResponse(b) : chWrite.writeValueWithResponse(b);
+  try { await write(bytes); }
+  catch (e) { // MTU too small: send in 20-byte pieces
+    for (let i = 0; i < bytes.length; i += 20) await write(bytes.slice(i, i + 20));
+  }
+}
+
+function send(cmd, payload = []) {
+  const job = busy.then(() => new Promise(async (resolve) => {
+    const timer = setTimeout(() => { pending.delete(cmd); resolve({ ok: false, timeout: true }); }, 2500);
+    pending.set(cmd, { resolve, timer });
+    try { await writeFrame(frame(cmd, payload)); }
+    catch (e) { clearTimeout(timer); pending.delete(cmd); resolve({ ok: false, error: e }); }
+  }));
+  busy = job.catch(() => {});
+  return job;
+}
+
+async function inConfig(fn) {
+  const r = await send(CMD.ENABLE_CFG, u16(1));
+  if (!r.ok) { log('Could not enter config mode' + (r.timeout ? ' (no reply)' : '')); return false; }
+  try { await fn(); } finally { await send(CMD.END_CFG); }
+  return true;
+}
+
+async function readParams() {
+  const r = await send(CMD.READ);
+  if (!r.ok) { log('Reading settings failed'); return; }
+  const d = r.d; // cmd(2) status(2) 0xAA N maxMove maxStill mSens[N+1] sSens[N+1] noOne(2)
+  const n = d[5];
+  settings.maxMove = d[6]; settings.maxStill = d[7];
+  settings.mSens = d.slice(8, 9 + n); settings.sSens = d.slice(9 + n, 10 + 2 * n);
+  settings.noOne = d[10 + 2 * n] | d[11 + 2 * n] << 8;
+  renderSettings(); log('Settings read from sensor');
+}
+
+// ---------- Connect ----------
+async function connect() {
+  try {
+    device = await navigator.bluetooth.requestDevice({
+      filters: [{ namePrefix: 'HLK-LD2410' }, { namePrefix: 'LD2410' }], optionalServices: [SVC] });
+  } catch (e) { log('No device chosen'); return; }
+  device.addEventListener('gattserverdisconnected', onDisconnected);
+  try {
+    log(`Connecting to ${device.name}â€¦`);
+    const server = await device.gatt.connect();
+    const svc = await server.getPrimaryService(SVC);
+    const chN = await svc.getCharacteristic(CH_NOTIFY);
+    chWrite = await svc.getCharacteristic(CH_WRITE);
+    chN.addEventListener('characteristicvaluechanged', e =>
+      onBytes(Array.from(new Uint8Array(e.target.value.buffer))));
+    await chN.startNotifications();
+    stopDemo(); setConnected(true);
+    const pw = Array.from(new TextEncoder().encode($('pwd').value.padEnd(6).slice(0, 6)));
+    const ok = await send(CMD.BT_PASS, pw);
+    log(ok.ok ? 'Bluetooth password accepted' : 'Password not acknowledged (older firmware may not need it)');
+    await inConfig(async () => {
+      await readParams();
+      await send($('engMode').checked ? CMD.ENG_ON : CMD.ENG_OFF);
+    });
+  } catch (e) { log('Connection failed: ' + e.message); device?.gatt?.disconnect(); }
+}
+
+function onDisconnected() { setConnected(false); log('Disconnected'); }
+function setConnected(on) {
+  $('connDot').classList.toggle('on', on);
+  $('connText').textContent = on ? `Connected: ${device?.name ?? ''}` : (demoTimer ? 'Demo data' : 'Not connected');
+  for (const id of ['btnApply','btnRead','btnRestart','btnReset','btnDisconnect']) $(id).disabled = !on;
+  $('btnConnect').disabled = on || !navigator.bluetooth;
+}
+
+// ---------- Settings UI ----------
+function buildSettings() {
+  for (const id of ['maxMove', 'maxStill'])
+    $(id).innerHTML = Array.from({ length: 8 }, (_, i) => `<option value="${i+1}">${i+1} (${((i+1)*0.75 + 0.75).toFixed(2)} m)</option>`).join('');
+  $('gateRows').innerHTML = Array.from({ length: GATES }, (_, g) => `
+    <tr><td>${g}</td><td>${(g*0.75).toFixed(2)}â€“${((g+1)*0.75).toFixed(2)} m</td>
+      <td><input type="range" min="0" max="100" data-k="mSens" data-g="${g}" aria-label="Gate ${g} moving sensitivity"></td><td class="num" id="mv${g}"></td>
+      <td><input type="range" min="0" max="100" data-k="sSens" data-g="${g}" aria-label="Gate ${g} still sensitivity"></td><td class="num" id="sv${g}"></td></tr>`).join('');
+  $('gateRows').addEventListener('input', e => {
+    const { k, g } = e.target.dataset; if (!k) return;
+    settings[k][g] = +e.target.value; renderSettings(); drawGates();
+  });
+  $('maxMove').onchange = e => { settings.maxMove = +e.target.value; };
+  $('maxStill').onchange = e => { settings.maxStill = +e.target.value; };
+  $('noOne').onchange = e => { settings.noOne = Math.max(0, Math.min(65535, +e.target.value || 0)); };
+}
+function renderSettings() {
+  $('maxMove').value = settings.maxMove; $('maxStill').value = settings.maxStill; $('noOne').value = settings.noOne;
+  document.querySelectorAll('#gateRows input').forEach(inp => {
+    const { k, g } = inp.dataset; inp.value = settings[k][g];
+    $((k === 'mSens' ? 'mv' : 'sv') + g).textContent = settings[k][g];
+  });
+}
+
+async function apply() {
+  $('btnApply').disabled = true;
+  const ok = await inConfig(async () => {
+    const r1 = await send(CMD.SET_GATES, [...u16(0), ...u32(settings.maxMove), ...u16(1), ...u32(settings.maxStill),
+                                          ...u16(2), ...u32(settings.noOne)]);
+    log(r1.ok ? 'Max gates and delay saved' : 'Max gates / delay rejected');
+    let bad = [];
+    for (let g = 0; g < GATES; g++) {
+      const r = await send(CMD.SET_SENS, [...u16(0), ...u32(g), ...u16(1), ...u32(settings.mSens[g]),
+                                          ...u16(2), ...u32(settings.sSens[g])]);
+      if (!r.ok) bad.push(g);
+    }
+    log(bad.length ? `Sensitivity rejected for gate(s) ${bad.join(', ')}` : 'Sensitivity saved for all gates');
+    await send($('engMode').checked ? CMD.ENG_ON : CMD.ENG_OFF);
+    await readParams();
+  });
+  if (!ok) log('Apply failed');
+  $('btnApply').disabled = !device?.gatt?.connected;
+}
+
+// ---------- Live data ----------
+function pushSample(s) {
+  samples.push(s); latest = s;
+  $('nRows').textContent = samples.length;
+}
+const STATE_TXT = ['Absent', 'Moving', 'Still', 'Moving + still'];
+const ICON_PERSON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="7" r="4"/><path d="M4 21c0-4 4-7 8-7s8 3 8 7"/></svg>';
+const ICON_EMPTY = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M8 12h8"/></svg>';
+
+function renderTiles() {
+  if (!latest) return;
+  const s = latest, present = s.state > 0;
+  $('tPresence').innerHTML = `<span style="color:${present ? 'var(--good)' : 'var(--ink-2)'}">${present ? ICON_PERSON : ICON_EMPTY}</span>${STATE_TXT[s.state] ?? '?'}`;
+  $('tDetect').innerHTML = `${present ? s.dd : 'â€“'} <small>cm</small>`;
+  $('tMove').innerHTML = `${s.state & 1 ? s.md : 'â€“'} <small>cm</small>`;
+  $('tStill').innerHTML = `${s.state & 2 ? s.sd : 'â€“'} <small>cm</small>`;
+  $('tMoveE').textContent = `energy ${s.me}`;
+  $('tStillE').textContent = `energy ${s.se}`;
+}
+
+// ---------- Charts ----------
+const NS = 'http://www.w3.org/2000/svg';
+const el = (tag, attrs = {}) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };
+const roundTop = (x, y, w, h, r) => {
+  r = Math.min(r, w / 2, h); if (h <= 0) return '';
+  return `M${x},${y+h}V${y+r}Q${x},${y} ${x+r},${y}H${x+w-r}Q${x+w},${y} ${x+w},${y+r}V${y+h}Z`;
+};
+
+function drawTime() {
+  const box = $('timeChart'), W = Math.max(320, box.clientWidth || 1000), H = 240, L = 46, R = 16, T = 10, B = 28;
+  const now = Date.now(), maxCm = Math.ceil((Math.max(settings.maxMove, settings.maxStill, 1) + 1) * GATE_CM / 100) * 100;
+  const pts = samples.filter(s => now - s.t <= WINDOW_MS);
+  const X = t => L + (1 - (now - t) / WINDOW_MS) * (W - L - R);
+  const Y = v => T + (1 - Math.min(v, maxCm) / maxCm) * (H - T - B);
+  const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': 'Moving and still target distance over the last 60 seconds' });
+  const ticks = maxCm / 100 > 6 ? maxCm / 200 : maxCm / 100;
+  for (let i = 0; i <= ticks; i++) {
+    const v = Math.round(maxCm * i / ticks), y = Y(v);
+    svg.append(el('line', { x1: L, x2: W - R, y1: y, y2: y, stroke: i ? 'var(--grid)' : 'var(--axis)', 'stroke-width': 1 }));
+    const t = el('text', { x: L - 6, y: y + 4, 'text-anchor': 'end' }); t.textContent = v; svg.append(t);
+  }
+  for (let s = 0; s <= 60; s += (W < 600 ? 30 : 15)) {
+    const t = el('text', { x: X(now - s * 1000), y: H - 8, 'text-anchor': s === 0 ? 'end' : s === 60 ? 'start' : 'middle' });
+    t.textContent = s === 0 ? 'now' : `-${s}s`; svg.append(t);
+  }
+  const yl = el('text', { x: 4, y: T + 8 }); yl.textContent = 'cm'; svg.append(yl);
+  const series = [{ key: 'md', bit: 1, color: 'var(--s1)', name: 'Moving' }, { key: 'sd', bit: 2, color: 'var(--s2)', name: 'Still' }];
+  for (const se of series) {
+    let d = '', pen = false;
+    for (const p of pts) {
+      if (p.state & se.bit) { d += `${pen ? 'L' : 'M'}${X(p.t).toFixed(1)},${Y(p[se.key]).toFixed(1)}`; pen = true; }
+      else pen = false;
+    }
+    svg.append(el('path', { d, fill: 'none', stroke: se.color, 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }));
+    const last = [...pts].reverse().find(p => p.state & se.bit);
+    if (last && now - last.t < 1500) {
+      svg.append(el('circle', { cx: X(last.t), cy: Y(last[se.key]), r: 4, fill: se.color, stroke: 'var(--surface)', 'stroke-width': 2 }));
+    }
+  }
+  const cross = el('line', { y1: T, y2: H - B, stroke: 'var(--axis)', 'stroke-width': 1, visibility: 'hidden' });
+  svg.append(cross);
+  const hit = el('rect', { x: L, y: T, width: W - L - R, height: H - T - B, fill: 'transparent' });
+  svg.append(hit);
+  const tip = box.querySelector('.tip');
+  hit.addEventListener('mousemove', e => {
+    const rect = svg.getBoundingClientRect(), vx = (e.clientX - rect.left) / rect.width * W;
+    const t = now - (1 - (vx - L) / (W - L - R)) * WINDOW_MS;
+    let best = null; for (const p of pts) if (!best || Math.abs(p.t - t) < Math.abs(best.t - t)) best = p;
+    if (!best) return;
+    cross.setAttribute('x1', X(best.t)); cross.setAttribute('x2', X(best.t)); cross.setAttribute('visibility', 'visible');
+    tip.innerHTML = `<b>${((now - best.t) / 1000).toFixed(1)} s ago</b> Â· ${STATE_TXT[best.state]}<br>
+      Moving: ${best.state & 1 ? best.md + ' cm' : 'â€“'}<br>Still: ${best.state & 2 ? best.sd + ' cm' : 'â€“'}`;
+    tip.style.display = 'block';
+    const px = e.clientX - box.getBoundingClientRect().left;
+    tip.style.left = Math.min(px + 12, box.clientWidth - tip.offsetWidth) + 'px'; tip.style.top = '8px';
+  });
+  hit.addEventListener('mouseleave', () => { tip.style.display = 'none'; cross.setAttribute('visibility', 'hidden'); });
+  freeze(box, svg, tip);
+}
+
+function drawGates() {
+  const box = $('gateChart'), W = Math.max(320, box.clientWidth || 1000), H = 240, L = 40, R = 16, T = 10, B = 30;
+  const s = latest?.mg ? latest : null;
+  const tip = box.querySelector('.tip');
+  if (!s) {
+    box.querySelectorAll('svg,.empty').forEach(n => n.remove());
+    const e = document.createElement('div'); e.className = 'empty';
+    e.textContent = 'No per-gate data yet. Connect and turn on engineering mode.';
+    box.append(e); return;
+  }
+  const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': 'Moving and still energy for each distance gate, with thresholds' });
+  const Y = v => T + (1 - v / 100) * (H - T - B);
+  for (const v of [0, 25, 50, 75, 100]) {
+    svg.append(el('line', { x1: L, x2: W - R, y1: Y(v), y2: Y(v), stroke: v ? 'var(--grid)' : 'var(--axis)' }));
+    const t = el('text', { x: L - 6, y: Y(v) + 4, 'text-anchor': 'end' }); t.textContent = v; svg.append(t);
+  }
+  const slot = (W - L - R) / GATES, bw = Math.min(34, slot * 0.32), gap = 2;
+  for (let g = 0; g < GATES; g++) {
+    const cx = L + slot * g + slot / 2;
+    const bars = [{ v: s.mg[g] ?? 0, th: settings.mSens[g], c: 'var(--s1)', x: cx - bw - gap / 2, n: 'Moving' },
+                  { v: s.sg[g] ?? 0, th: settings.sSens[g], c: 'var(--s2)', x: cx + gap / 2, n: 'Still' }];
+    const grp = el('g');
+    for (const b of bars) {
+      grp.append(el('path', { d: roundTop(b.x, Y(b.v), bw, Y(0) - Y(b.v), 4), fill: b.c }));
+      grp.append(el('line', { x1: b.x - 2, x2: b.x + bw + 2, y1: Y(b.th), y2: Y(b.th), stroke: 'var(--ink)', 'stroke-width': 2 }));
+    }
+    const lab = el('text', { x: cx, y: H - 10, 'text-anchor': 'middle' }); lab.textContent = W < 600 ? `${g}` : `${(g * 0.75).toFixed(2)} m`; grp.append(lab);
+    const hit = el('rect', { x: cx - slot / 2, y: T, width: slot, height: H - T - B, fill: 'transparent' });
+    hit.addEventListener('mousemove', e => {
+      tip.innerHTML = `<b>Gate ${g}</b> Â· ${(g*0.75).toFixed(2)}â€“${((g+1)*0.75).toFixed(2)} m<br>` +
+        bars.map(b => `${b.n}: ${b.v} (threshold ${b.th})${b.v > b.th ? ' âœ“ triggers' : ''}`).join('<br>');
+      tip.style.display = 'block';
+      const px = e.clientX - box.getBoundingClientRect().left;
+      tip.style.left = Math.min(px + 12, box.clientWidth - tip.offsetWidth) + 'px'; tip.style.top = '8px';
+    });
+    hit.addEventListener('mouseleave', () => { tip.style.display = 'none'; });
+    grp.append(hit); svg.append(grp);
+  }
+  freeze(box, svg, tip);
+}
+// Replace the chart unless the pointer is over it (keeps the tooltip steady)
+function freeze(box, svg, tip) {
+  if (box.matches(':hover') && box.querySelector('svg')) return;
+  box.querySelectorAll('svg,.empty').forEach(n => n.remove());
+  box.insertBefore(svg, tip);
+}
+
+// ---------- Demo data (no sensor) ----------
+function startDemo() {
+  if (demoTimer) { stopDemo(); return; }
+  let t = 0;
+  demoTimer = setInterval(() => {
+    t += 0.1;
+    const present = Math.sin(t / 9) > -0.6, moving = present && Math.sin(t / 2.3) > 0.2;
+    const md = Math.round(180 + 120 * Math.sin(t / 3)), sd = Math.round(150 + 20 * Math.sin(t / 5));
+    const gateOf = cm => Math.min(8, Math.floor(cm / 75));
+    const mg = Array.from({ length: 9 }, (_, g) => moving ? Math.max(0, Math.round(85 - 30 * Math.abs(g - gateOf(md)) + 8 * Math.random())) : Math.round(6 * Math.random()));
+    const sg = Array.from({ length: 9 }, (_, g) => present ? Math.max(0, Math.round(70 - 25 * Math.abs(g - gateOf(sd)) + 6 * Math.random())) : Math.round(10 * Math.random()));
+    pushSample({ t: Date.now(), state: (moving ? 1 : 0) | (present ? 2 : 0), md, me: moving ? Math.max(...mg) : 0,
+                 sd, se: present ? Math.max(...sg) : 0, dd: present ? Math.min(md, sd) : 0, mg, sg });
+  }, 100);
+  $('btnDemo').textContent = 'Stop demo'; setConnected(false); log('Demo data started (no sensor)');
+}
+function stopDemo() { clearInterval(demoTimer); demoTimer = null; $('btnDemo').textContent = 'Demo data'; }
+
+// ---------- CSV ----------
+function downloadCsv() {
+  const head = ['time_iso', 'state', 'state_text', 'moving_cm', 'moving_energy', 'still_cm', 'still_energy', 'detect_cm',
+    ...Array.from({ length: GATES }, (_, g) => `move_gate${g}`), ...Array.from({ length: GATES }, (_, g) => `still_gate${g}`)];
+  const rows = samples.map(s => [new Date(s.t).toISOString(), s.state, STATE_TXT[s.state], s.md, s.me, s.sd, s.se, s.dd,
+    ...Array.from({ length: GATES }, (_, g) => s.mg?.[g] ?? ''), ...Array.from({ length: GATES }, (_, g) => s.sg?.[g] ?? '')]);
+  const blob = new Blob([[head, ...rows].map(r => r.join(',')).join('\n')], { type: 'text/csv' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+  a.download = `ld2410b_${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.csv`; a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+// ---------- Wire up ----------
+buildSettings(); renderSettings();
+if (!navigator.bluetooth) { $('supportMsg').hidden = false; $('btnConnect').disabled = true; }
+$('btnConnect').onclick = connect;
+$('btnDisconnect').onclick = () => device?.gatt?.disconnect();
+$('btnDemo').onclick = startDemo;
+$('btnApply').onclick = apply;
+$('btnRead').onclick = () => inConfig(readParams);
+$('btnRestart').onclick = async () => { await inConfig(() => send(CMD.RESTART)); log('Restart sent'); };
+$('btnReset').onclick = async () => {
+  if (!confirm('Reset all sensor settings to factory defaults?')) return;
+  await inConfig(() => send(CMD.RESET)); log('Factory reset sent. Restart the sensor to apply.');
+};
+$('engMode').onchange = async e => { if (device?.gatt?.connected) await inConfig(() => send(e.target.checked ? CMD.ENG_ON : CMD.ENG_OFF)); };
+$('btnCsv').onclick = downloadCsv;
+$('btnClear').onclick = () => { samples.length = 0; $('nRows').textContent = 0; };
+setInterval(() => { renderTiles(); drawTime(); drawGates(); }, 250);
+drawTime(); drawGates();
+</script>
+</body>
+</html>
